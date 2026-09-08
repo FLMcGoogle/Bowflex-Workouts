@@ -81,3 +81,16 @@ The model can later be expanded with sets, reps, RPE, pain flags, exercise-speci
 - CSV export
 - Optional exercise notes
 - Better chart filtering (1 month / 3 months / 1 year / all)
+
+## v2 update
+
+See [START-HERE.md](START-HERE.md) for upgrading this existing app. Apply
+`supabase-update-v2.sql` after the original schema. New installations run
+`supabase.sql` followed by `supabase-update-v2.sql`.
+
+This version adds the 79-exercise Xtreme 2 SE catalog, original manual images,
+per-user active exercises, optional reps, custom exercises, device-local drafts,
+weight/reps reporting, fixed chart dimensions, and transactional cloud saves.
+Run `node tests/regression.cjs` for the dependency-free regression checks.
+Catalog assets are from the owner-supplied manual; its illustrations remain
+attributed to Bowflex. No generated exercise illustrations are used.

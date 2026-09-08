@@ -18,6 +18,8 @@ let supabaseClient = null;
 let dbMode = "local";
 let currentUser = null;
 let state = { workouts: [] };
+let cloudSettingsAvailable = false;
+let cloudSaveFailed = false;
 let calendarCursor = new Date();
 
 const $ = (id) => document.getElementById(id);
@@ -64,6 +66,8 @@ async function initDataLayer() {
 
     if (data?.session?.user) {
       currentUser = data.session.user;
+      loadLocal();
+      loadPreferences();
       dbMode = "supabase";
 
       // Show Cloud immediately
@@ -84,7 +88,9 @@ async function initDataLayer() {
 
     // Watch for login/logout changes
     supabaseClient.auth.onAuthStateChange((event, session) => {
+      const previousUserId = currentUser?.id;
       currentUser = session?.user || null;
+      if (previousUserId !== currentUser?.id) { loadLocal(); loadPreferences(); }
 
       if (currentUser) {
         dbMode = "supabase";
@@ -96,7 +102,7 @@ async function initDataLayer() {
         setTimeout(async () => {
           try {
             await loadFromSupabase();
-            renderHome();
+            refreshVisibleView();
           } catch (cloudError) {
             console.error("Cloud data load failed:", cloudError);
             toast("Signed in, but cloud data could not load.");
@@ -107,7 +113,7 @@ async function initDataLayer() {
         dbMode = "local";
         loadLocal();
         updateSyncBadge();
-        renderHome();
+        refreshVisibleView();
       }
     });
 
@@ -120,7 +126,7 @@ async function initDataLayer() {
 }
 function loadLocal() {
   try {
-    state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || { workouts: [] };
+    state = JSON.parse(localStorage.getItem(workoutStorageKey())) || { workouts: [] };
     if (!Array.isArray(state.workouts)) state.workouts = [];
   } catch {
     state = { workouts: [] };
@@ -128,7 +134,7 @@ function loadLocal() {
 }
 
 function saveLocal() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  localStorage.setItem(workoutStorageKey(), JSON.stringify(state));
 }
 
 async function loadFromSupabase() {
@@ -141,7 +147,7 @@ async function loadFromSupabase() {
 
   const { data, error } = await supabaseClient
     .from("workouts")
-    .select("id, workout_date, notes, workout_items(exercise_name, weight, completed)")
+    .select("id, workout_date, notes, workout_items(*)")
     .eq("user_id", user.id)
     .order("workout_date", { ascending: true });
 
@@ -150,6 +156,9 @@ async function loadFromSupabase() {
     throw error;
   }
 
+  if (currentUser?.id !== user.id) return;
+  const cloudDates = new Set((data || []).map(w => w.workout_date));
+  const localPending = state.workouts.filter(w => w.pendingSync || !cloudDates.has(w.date)).map(w => ({...w, pendingSync:true}));
   state.workouts = (data || []).map(w => ({
     id: w.id,
     date: w.workout_date,
@@ -157,67 +166,50 @@ async function loadFromSupabase() {
     items: (w.workout_items || []).map(i => ({
       exercise: i.exercise_name,
       weight: Number(i.weight || 0),
-      completed: !!i.completed
+      completed: !!i.completed,
+      reps: i.reps == null ? null : Number(i.reps)
     }))
   }));
 
+  for (const pending of localPending) {
+    state.workouts = state.workouts.filter(w => w.date !== pending.date);
+    state.workouts.push(pending);
+  }
+  state.workouts.sort((a,b) => a.date.localeCompare(b.date));
   saveLocal();
+  await loadPreferencesFromCloud();
+  updateSyncNotice();
 }
 
 async function persistWorkout(workout) {
+  workout.pendingSync = dbMode === "supabase";
   const existingIndex = state.workouts.findIndex(w => w.date === workout.date);
   if (existingIndex >= 0) state.workouts[existingIndex] = workout;
   else state.workouts.push(workout);
   state.workouts.sort((a,b) => a.date.localeCompare(b.date));
   saveLocal();
-
   if (dbMode === "supabase" && supabaseClient) {
+    const owner = currentUser?.id;
     try {
-      const { data: userData } = await supabaseClient.auth.getUser();
-      const user = userData?.user;
-      if (!user) return;
-
-      const { data: existing } = await supabaseClient
-        .from("workouts")
-        .select("id")
-        .eq("user_id", user.id)
-        .eq("workout_date", workout.date)
-        .maybeSingle();
-
-      let workoutId = existing?.id;
-
-      if (workoutId) {
-        const { error: updErr } = await supabaseClient
-          .from("workouts")
-          .update({ notes: workout.notes || "" })
-          .eq("id", workoutId)
-          .eq("user_id", user.id);
-        if (updErr) throw updErr;
-        await supabaseClient.from("workout_items").delete().eq("workout_id", workoutId);
-      } else {
-        const { data: created, error: insErr } = await supabaseClient
-          .from("workouts")
-          .insert({ user_id: user.id, workout_date: workout.date, notes: workout.notes || "" })
-          .select("id")
-          .single();
-        if (insErr) throw insErr;
-        workoutId = created.id;
-      }
-
-      const rows = workout.items.map(i => ({
-        workout_id: workoutId,
-        exercise_name: i.exercise,
-        weight: Number(i.weight || 0),
-        completed: !!i.completed
-      }));
-
-      const { error: itemErr } = await supabaseClient.from("workout_items").insert(rows);
-      if (itemErr) throw itemErr;
+      const { data, error } = await supabaseClient.rpc("save_bowflex_workout", {
+        p_date: workout.date, p_notes: workout.notes || "",
+        p_items: workout.items.map(i => ({ exercise_name: i.exercise, weight: Number(i.weight || 0), completed: !!i.completed, reps: i.reps ?? null }))
+      });
+      if (error) throw error;
+      if (currentUser?.id !== owner) return false;
+      workout.id = data;
+      workout.pendingSync = false;
+      cloudSaveFailed = false;
+      saveLocal();
     } catch (e) {
-      console.error(e);
-      toast("Saved locally; cloud sync failed.");
+      console.error("Cloud save failed", e);
+      cloudSaveFailed = true;
+      updateSyncNotice();
+      return false;
     }
   }
+  updateSyncNotice();
+  return true;
 }
 
 function updateSyncBadge() {
@@ -286,6 +278,8 @@ async function showAuthDialog() {
       if (error) throw error;
 
       currentUser = data.user;
+      loadLocal();
+      loadPreferences();
       dbMode = "supabase";
 
       await loadFromSupabase();
@@ -301,11 +295,18 @@ async function showAuthDialog() {
   }
 }
 function showView(id) {
+  if ($("workoutView").classList.contains("active")) captureWorkoutDraft();
+  if (id === "workoutView") renderWorkout($("workoutDate").value || localDateISO());
+  document.querySelectorAll(".app-tabs [data-go]").forEach(b => {
+    if (b.dataset.go === id) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
   $(id).classList.add("active");
   window.scrollTo({ top: 0, behavior: "smooth" });
   if (id === "homeView") renderHome();
   if (id === "trendsView") renderTrends();
+  if (id === "catalogView") renderCatalog();
 }
 
 function latestWeightFor(exercise, beforeDate = "9999-12-31") {
@@ -321,56 +322,52 @@ function latestWeightFor(exercise, beforeDate = "9999-12-31") {
 
 function renderWorkout(date = localDateISO()) {
   $("workoutDate").value = date;
-  const existing = state.workouts.find(w => w.date === date);
+  const draft = readDraft(date);
+  const existing = draft || state.workouts.find(w => w.date === date);
   $("workoutNotes").value = existing?.notes || "";
   const container = $("exerciseList");
   container.innerHTML = "";
-
-  EXERCISES.forEach((name, idx) => {
+  const exercises = allExercises().filter(e => exerciseSetting(e).active);
+  $("activeSummary").textContent = `${exercises.length} active exercises · Changes are kept as a draft until you save.`;
+  if (!exercises.length) container.innerHTML = '<div class="panel">No active exercises. Choose exercises in the catalog or add a custom exercise.</div>';
+  exercises.forEach(e => {
+    const name = e.trackingName;
     const existingItem = existing?.items?.find(i => i.exercise === name);
     const last = latestWeightFor(name, date);
     const weight = existingItem?.weight ?? last?.weight ?? 0;
     const completed = !!existingItem?.completed;
-
+    const trackReps = exerciseSetting(e).trackReps;
     const card = document.createElement("div");
     card.className = `exercise-card ${completed ? "completed" : ""}`;
     card.dataset.exercise = name;
     card.innerHTML = `
       <div class="exercise-top">
-        <div>
-          <div class="exercise-name">${name}</div>
-          <div class="last-used">${last ? `Last: ${last.weight} lb on ${shortDate(last.date)}` : "No prior weight recorded"}</div>
-        </div>
-        <label class="done-label">
-          <input class="done-check" type="checkbox" ${completed ? "checked" : ""}>
-          Done
-        </label>
+        <div><div class="exercise-name">${escapeHtml(e.name)}</div>
+        <div class="last-used">${last ? `Last: ${last.weight} lb on ${shortDate(last.date)}` : "No prior weight recorded"}</div></div>
+        <label class="done-label"><input class="done-check" type="checkbox" ${completed ? "checked" : ""}>Done</label>
       </div>
       <div class="weight-row">
-        <label>
-          Weight today
-          <div class="weight-input-wrap">
-            <input class="weight-input" type="number" min="0" step="5" value="${weight}">
-            <span class="weight-unit">lb</span>
-          </div>
-        </label>
-        <div class="stepper">
-          <button class="minus" type="button">−</button>
-          <button class="plus" type="button">+</button>
-        </div>
+        <label>Weight today<div class="weight-input-wrap"><input aria-label="Weight for ${escapeHtml(e.name)}" class="weight-input" type="number" min="0" max="999999" step="0.5" value="${Number(weight)}"><span class="weight-unit">lb</span></div></label>
+        <div class="stepper"><button class="minus" aria-label="Decrease weight by five pounds" type="button">−</button><button class="plus" aria-label="Increase weight by five pounds" type="button">+</button></div>
       </div>
+      <label class="toggle-label"><input class="reps-toggle" type="checkbox" ${trackReps ? "checked" : ""}>Track repetitions</label>
+      <label class="reps-field ${trackReps ? "" : "hidden"}">Reps today<input class="reps-input" type="number" min="0" max="1000000" step="1" inputmode="numeric" value="${existingItem?.reps == null ? "" : Number(existingItem.reps)}" placeholder="Optional"></label>
+      ${instructionsMarkup(e)}
     `;
-    card.querySelector(".done-check").addEventListener("change", e => {
-      card.classList.toggle("completed", e.target.checked);
+    card.querySelector(".done-check").addEventListener("change", ev => card.classList.toggle("completed", ev.target.checked));
+    card.querySelector(".reps-toggle").addEventListener("change", ev => {
+      setExerciseSetting(e.id, { trackReps: ev.target.checked });
+      card.querySelector(".reps-field").classList.toggle("hidden", !ev.target.checked);
+      captureWorkoutDraft();
     });
-    card.querySelector(".minus").addEventListener("click", () => {
-      const input = card.querySelector(".weight-input");
-      input.value = Math.max(0, Number(input.value || 0) - 5);
-    });
-    card.querySelector(".plus").addEventListener("click", () => {
-      const input = card.querySelector(".weight-input");
-      input.value = Number(input.value || 0) + 5;
-    });
+    for (const [button, step] of [[".minus", -5], [".plus", 5]]) {
+      card.querySelector(button).addEventListener("click", () => {
+        const input = card.querySelector(".weight-input");
+        input.value = Math.max(0, Math.min(999999, Number(input.value || 0) + step));
+        captureWorkoutDraft();
+      });
+    }
+    card.addEventListener("input", captureWorkoutDraft);
     container.appendChild(card);
   });
 }
@@ -378,23 +375,23 @@ function renderWorkout(date = localDateISO()) {
 async function saveWorkout() {
   const date = $("workoutDate").value;
   if (!date) return toast("Choose a workout date.");
-  const items = [...document.querySelectorAll(".exercise-card")].map(card => ({
-    exercise: card.dataset.exercise,
-    weight: Number(card.querySelector(".weight-input").value || 0),
-    completed: card.querySelector(".done-check").checked
-  }));
-  const completed = items.filter(i => i.completed).length;
+  for (const input of document.querySelectorAll("#exerciseList input[type=number]")) {
+    if (!input.closest(".hidden") && !input.reportValidity()) return;
+  }
+  const workout = captureWorkoutDraft();
+  const completed = workout.items.filter(i => i.completed).length;
   if (!completed) return toast("Check at least one completed exercise.");
-
-  await persistWorkout({
-    id: state.workouts.find(w => w.date === date)?.id,
-    date,
-    notes: $("workoutNotes").value.trim(),
-    items
-  });
-  toast(`Workout saved — ${completed} exercise${completed === 1 ? "" : "s"}.`);
-  renderHome();
-  setTimeout(() => showView("homeView"), 450);
+  $("saveWorkoutBtn").disabled = true;
+  try {
+    const synced = await persistWorkout(workout);
+    deleteDraft(date);
+    toast(synced ? `Workout saved — ${completed} exercise${completed === 1 ? "" : "s"}.` : "Workout saved on this device. Cloud sync needs attention.");
+    showView("homeView");
+    deleteDraft(date);
+  } catch (e) {
+    toast("Unable to save on this device. Keep this page open and try again.");
+    console.error(e);
+  } finally { $("saveWorkoutBtn").disabled = false; }
 }
 
 function renderHome() {
@@ -405,7 +402,7 @@ function renderHome() {
 
   $("lastWorkoutDate").textContent = last ? prettyDate(last.date) : "No workouts yet";
   $("lastWorkoutSummary").textContent = last
-    ? `${last.items.filter(i => i.completed).length} of ${EXERCISES.length} exercises completed`
+    ? `${last.items.filter(i => i.completed).length} of ${last.items.length} exercises completed`
     : "Start your first session.";
 
   const today = new Date(`${localDateISO()}T12:00:00`);
@@ -489,7 +486,7 @@ function showDayDetail(iso) {
   const done = workout.items.filter(i => i.completed);
   panel.innerHTML = `
     <div class="day-detail-title">${prettyDate(iso)}</div>
-    ${done.map(i => `<div class="day-detail-item"><span>${i.exercise}</span><strong>${i.weight} lb</strong></div>`).join("")}
+    ${done.map(i => `<div class="day-detail-item"><span>${escapeHtml(i.exercise)}</span><strong>${i.weight} lb${i.reps == null ? "" : ` · ${i.reps} reps`}</strong></div>`).join("")}
     ${workout.notes ? `<p class="muted" style="margin-top:12px">${escapeHtml(workout.notes)}</p>` : ""}
   `;
   panel.classList.remove("hidden");
@@ -499,8 +496,9 @@ function showDayDetail(iso) {
 function populateExerciseSelect() {
   const select = $("exerciseSelect");
   const prior = select.value;
-  select.innerHTML = EXERCISES.map(e => `<option>${e}</option>`).join("");
-  if (EXERCISES.includes(prior)) select.value = prior;
+  const names = [...new Set([...allExercises().filter(e => exerciseSetting(e).active).map(e => e.trackingName), ...state.workouts.flatMap(w => w.items.map(i => i.exercise))])].sort();
+  select.innerHTML = names.map(e => `<option value="${escapeHtml(e)}">${escapeHtml(displayName(e))}</option>`).join("");
+  if (names.includes(prior)) select.value = prior;
 }
 
 function weeklyBuckets(count = 8) {
@@ -525,11 +523,11 @@ function renderWeeklyChart() {
   drawBarChart($("weeklyChart"), weeklyBuckets());
 }
 
-function weightSeries(exercise) {
+function weightSeries(exercise, metric = "weight") {
   return state.workouts
     .map(w => {
       const item = w.items?.find(i => i.exercise === exercise && i.completed);
-      return item ? { date: w.date, value: Number(item.weight || 0) } : null;
+      return item && item[metric] != null ? { date: w.date, value: Number(item[metric]) } : null;
     })
     .filter(Boolean)
     .sort((a,b) => a.date.localeCompare(b.date));
@@ -537,7 +535,9 @@ function weightSeries(exercise) {
 
 function renderWeightChart() {
   const exercise = $("exerciseSelect").value || EXERCISES[0];
-  const series = weightSeries(exercise);
+  const metric = $("trendMetric").value;
+  const unit = metric === "reps" ? "reps" : "lb";
+  const series = weightSeries(exercise, metric);
   const values = series.map(p => p.value);
   const current = values.at(-1);
   const start = values[0];
@@ -545,25 +545,29 @@ function renderWeightChart() {
   const change = values.length ? current - start : null;
   const pct = values.length && start ? (change / start) * 100 : null;
 
-  $("metricCurrent").textContent = current != null ? `${current} lb` : "—";
-  $("metricStart").textContent = start != null ? `${start} lb` : "—";
-  $("metricBest").textContent = best != null ? `${best} lb` : "—";
+  $("metricCurrent").textContent = current != null ? `${current} ${unit}` : "—";
+  $("metricStart").textContent = start != null ? `${start} ${unit}` : "—";
+  $("metricBest").textContent = best != null ? `${best} ${unit}` : "—";
   $("metricChange").textContent = change != null
-    ? `${change >= 0 ? "+" : ""}${change} lb${pct != null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%)` : ""}`
+    ? `${change >= 0 ? "+" : ""}${change} ${unit}${pct != null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%)` : ""}`
     : "—";
 
+  $("chartSummary").textContent = series.length ? `${series.length} recorded workouts · ${displayName(exercise)}` : `No ${metric === "reps" ? "repetitions" : "weight"} recorded for this exercise yet.`;
   drawLineChart($("weightChart"), series.map(p => ({ label: shortDate(p.date), value: p.value })));
 }
 
 function setupCanvas(canvas) {
   const ratio = window.devicePixelRatio || 1;
   const rect = canvas.getBoundingClientRect();
-  const cssHeight = Number(canvas.getAttribute("height")) || 220;
-  canvas.width = Math.max(320, rect.width) * ratio;
-  canvas.height = cssHeight * ratio;
+  // CSS dimensions must never be derived from the already-scaled bitmap.
+  const cssHeight = Number(canvas.dataset.height) || 220;
+  const cssWidth = Math.max(1, rect.width);
+  canvas.style.height = `${cssHeight}px`;
+  canvas.width = Math.round(cssWidth * ratio);
+  canvas.height = Math.round(cssHeight * ratio);
   const ctx = canvas.getContext("2d");
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  return { ctx, w: Math.max(320, rect.width), h: cssHeight };
+  return { ctx, w: cssWidth, h: cssHeight };
 }
 
 function drawBarChart(canvas, data) {
@@ -608,7 +612,7 @@ function drawLineChart(canvas, data) {
     ctx.fillStyle = "#6b7280";
     ctx.font = "14px system-ui";
     ctx.textAlign = "center";
-    ctx.fillText("Complete this exercise to start a trend line.", w/2, h/2);
+    ctx.fillText("No recorded data yet.", w/2, h/2);
     return;
   }
 
@@ -650,7 +654,7 @@ function drawLineChart(canvas, data) {
     ctx.beginPath(); ctx.arc(x,y,5,0,Math.PI*2); ctx.fill(); ctx.stroke();
   });
 
-  const labelIndexes = data.length <= 6 ? data.map((_,i)=>i) : [0, Math.floor((data.length-1)/2), data.length-1];
+  const labelIndexes = data.length <= (w < 400 ? 3 : 6) ? data.map((_,i)=>i) : [0, Math.floor((data.length-1)/2), data.length-1];
   ctx.fillStyle = "#6b7280";
   ctx.font = "11px system-ui";
   ctx.textAlign = "center";
@@ -681,7 +685,7 @@ function toast(msg) {
 }
 $("syncBadge").addEventListener("click", showAuthDialog);
 $("startWorkoutBtn").addEventListener("click", () => {
-  renderWorkout(localDateISO());
+  $("workoutDate").value = localDateISO();
   showView("workoutView");
 });
 $("trendsBtn").addEventListener("click", () => showView("trendsView"));
@@ -697,6 +701,7 @@ $("nextMonth").addEventListener("click", () => {
   renderCalendar();
 });
 $("exerciseSelect").addEventListener("change", renderWeightChart);
+$("trendMetric").addEventListener("change", renderWeightChart);
 window.addEventListener("resize", () => {
   if ($("trendsView").classList.contains("active")) {
     renderWeeklyChart();
@@ -707,6 +712,8 @@ window.addEventListener("resize", () => {
 (async function init() {
   $("workoutDate").value = localDateISO();
   await initDataLayer();
+  loadPreferences();
+  setupCatalog();
   renderHome();
   populateExerciseSelect();
   if ("serviceWorker" in navigator) {
