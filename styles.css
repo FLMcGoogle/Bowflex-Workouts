@@ -441,3 +441,33 @@ dialog::backdrop { background:rgba(15,23,42,.55); }
 .demonstration-crop { position:relative; aspect-ratio:636 / 300; overflow:hidden; background:white; margin:10px 0; border-radius:8px; }
 .exercise-guide .demonstration-crop img { position:absolute; width:174.214%; max-width:none; height:auto; left:-72.956%; top:-24%; margin:0; border-radius:0; }
 .image-link { display:inline-block; padding:10px 0; font-size:14px; color:var(--accent); }
+
+/* Training home and in-place routine controls. */
+.exercise-footer { display:flex; justify-content:flex-end; border-top:1px solid var(--border); margin-top:16px; padding-top:8px; }
+.today-active-toggle { display:flex; align-items:center; gap:9px; min-height:44px; padding:4px 0 4px 12px; font-size:14px; font-weight:750; cursor:pointer; }
+.today-active-check { width:20px; height:20px; accent-color:var(--accent); }
+.training-hero { position:relative; overflow:hidden; isolation:isolate; padding:30px 26px 24px; background:linear-gradient(125deg,#101828 15%,#242435 65%,#651e2a); color:#fff; border:0; border-radius:24px; box-shadow:0 16px 35px #11182726; }
+.training-kicker { position:relative; z-index:1; color:#ffc5bd; font-size:10px; font-weight:800; letter-spacing:.16em; }
+.training-title { position:relative; z-index:1; margin:20px 0 12px; font-size:clamp(36px,7vw,52px); line-height:1.02; letter-spacing:-.045em; font-weight:900; }
+.training-title em { color:#ff8f7d; font-style:normal; }
+.training-message { position:relative; z-index:1; color:#d5d9e3; font-size:14px; line-height:1.6; max-width:245px; margin:0 0 26px; }
+.hero-orbit { position:absolute; z-index:0; width:255px; height:255px; border:1px solid #ffffff17; border-radius:50%; right:-110px; top:30px; box-shadow:0 0 0 30px #ffffff04,0 0 0 60px #ffffff04; transform:rotate(-28deg); }
+.hero-orbit:before,.hero-orbit:after { content:""; position:absolute; background:linear-gradient(#ff8f7d,#ad3948); border-radius:9px; width:25px; height:95px; top:80px; left:58px; }
+.hero-orbit:after { left:150px; }
+.hero-orbit span { position:absolute; width:85px; height:15px; background:#ffb1a4; left:77px; top:120px; }
+.last-session { position:relative; z-index:1; border-top:1px solid #ffffff26; padding-top:18px; }
+.session-label { color:#c1c7d3; font-size:10px; letter-spacing:.14em; font-weight:800; }
+.training-hero .hero-date { font-size:clamp(19px,4.5vw,26px); letter-spacing:-.025em; }
+.training-hero .hero-summary { color:#d5d9e3; font-size:13px; line-height:1.5; }
+#homeView .primary.big-btn { background:linear-gradient(110deg,#b91c1c,#d33436); box-shadow:0 6px 16px #b91c1c26; }
+#homeView .big-btn { text-align:left; display:flex; align-items:center; justify-content:space-between; padding:20px 22px; border-radius:17px; }
+#homeView .big-btn:after { content:"↗"; font-size:23px; font-weight:400; }
+#homeView .secondary.big-btn { background:#202a3c; }
+.momentum-heading { display:flex; justify-content:space-between; align-items:center; margin:27px 3px 10px; color:#475569; font-size:11px; font-weight:850; letter-spacing:.13em; }
+.momentum-heading span:last-child { color:var(--accent); font-size:20px; }
+#homeView .stats-grid { margin-top:0; }
+#homeView .stat-card { border-top:3px solid #d5a59e; padding:15px 6px; background:linear-gradient(160deg,#fff,#fff8f6); }
+#homeView .stat-card strong { font-size:32px; letter-spacing:-.04em; }
+.stat-symbol { color:#b91c1c; font-size:22px; height:30px; font-weight:800; }
+.today-active-check:focus-visible { outline:3px solid #2563eb; outline-offset:3px; }
+@media (max-width:360px) { .training-hero { padding:25px 20px 20px; } .hero-orbit { right:-145px; } }

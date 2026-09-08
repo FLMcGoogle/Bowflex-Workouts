@@ -28,28 +28,35 @@
     <div id="syncNotice" class="sync-notice hidden" role="status"></div>
     <main>
       <section id="homeView" class="view active">
-        <div class="hero-card">
-          <div class="muted">Last workout</div>
+        <div class="hero-card training-hero">
+          <div class="hero-orbit" aria-hidden="true"><span></span></div>
+          <div class="training-kicker">YOUR PERSONAL TRAINING SPACE</div>
+          <h2 class="training-title">Show up.<br><em>Get stronger.</em></h2>
+          <p class="training-message">One workout at a time. Every rep counts.</p>
+          <div class="last-session">
+          <div class="session-label">LAST SESSION</div>
           <div id="lastWorkoutDate" class="hero-date">No workouts yet</div>
           <div id="lastWorkoutSummary" class="hero-summary">Start your first session.</div>
+          </div>
         </div>
 
         <button id="startWorkoutBtn" class="primary big-btn" type="button">Today’s Exercises</button>
         <button id="trendsBtn" class="secondary big-btn" type="button">Trends</button>
 
+        <div class="momentum-heading"><span>YOUR MOMENTUM</span><span aria-hidden="true">↗</span></div>
         <div class="stats-grid">
           <div class="stat-card">
-            <span>This week</span>
+            <div class="stat-symbol" aria-hidden="true">↗</div><span>This week</span>
             <strong id="weekCount">0</strong>
             <small>workouts</small>
           </div>
           <div class="stat-card">
-            <span>Last 30 days</span>
+            <div class="stat-symbol" aria-hidden="true">◷</div><span>Last 30 days</span>
             <strong id="monthCount">0</strong>
             <small>workouts</small>
           </div>
           <div class="stat-card">
-            <span>Current streak</span>
+            <div class="stat-symbol" aria-hidden="true">ϟ</div><span>Current streak</span>
             <strong id="streakCount">0</strong>
             <small>weeks</small>
           </div>
@@ -58,7 +65,6 @@
 
       <section id="workoutView" class="view">
         <div class="section-top">
-          <button class="back-btn" data-go="homeView" type="button">← Home</button>
           <h2>Today’s Exercises</h2>
         </div>
 

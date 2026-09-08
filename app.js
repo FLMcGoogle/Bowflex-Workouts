@@ -353,7 +353,16 @@ function renderWorkout(date = localDateISO()) {
       <label class="toggle-label"><input class="reps-toggle" type="checkbox" ${trackReps ? "checked" : ""}>Track repetitions</label>
       <label class="reps-field ${trackReps ? "" : "hidden"}">Reps today<input class="reps-input" type="number" min="0" max="1000000" step="1" inputmode="numeric" value="${existingItem?.reps == null ? "" : Number(existingItem.reps)}" placeholder="Optional"></label>
       ${instructionsMarkup(e)}
+      <div class="exercise-footer"><label class="today-active-toggle"><input class="today-active-check" type="checkbox" checked aria-label="Active: ${escapeHtml(e.name)}">Active</label></div>
     `;
+    card.querySelector(".today-active-check").addEventListener("change", ev => {
+      captureWorkoutDraft();
+      setExerciseSetting(e.id, { active: ev.target.checked });
+      renderWorkout(date);
+      toast(`${e.name} removed from active exercises. Re-enable it in Exercises.`);
+      const nextControl = container.querySelector('.today-active-check') || document.querySelector('#workoutView [data-go="catalogView"]');
+      nextControl?.focus({ preventScroll: true });
+    });
     card.querySelector(".done-check").addEventListener("change", ev => card.classList.toggle("completed", ev.target.checked));
     card.querySelector(".reps-toggle").addEventListener("change", ev => {
       setExerciseSetting(e.id, { trackReps: ev.target.checked });
