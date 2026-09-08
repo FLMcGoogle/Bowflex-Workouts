@@ -471,3 +471,16 @@ dialog::backdrop { background:rgba(15,23,42,.55); }
 .stat-symbol { color:#b91c1c; font-size:22px; height:30px; font-weight:800; }
 .today-active-check:focus-visible { outline:3px solid #2563eb; outline-offset:3px; }
 @media (max-width:360px) { .training-hero { padding:25px 20px 20px; } .hero-orbit { right:-145px; } }
+
+.plans-intro { background:linear-gradient(120deg,#fff3ee,#fff); border:1px solid #ecd5ce; border-radius:20px; padding:24px; margin:8px 0 16px; }
+.plans-intro h2 { margin:10px 0; letter-spacing:-.035em; }
+.plans-intro p,.plan-guidance p,.plan-card p { line-height:1.6; }
+.plan-guidance { margin-bottom:20px; }
+.plan-card { padding:22px; background:white; border:1px solid var(--border); border-radius:20px; }
+.plan-card.recommended { border-top:4px solid var(--accent); }
+.plan-badge { color:var(--accent); font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; }
+.plan-session { border-top:1px solid var(--border); padding-top:14px; margin-top:18px; }
+.plan-session h4 { margin:0 0 8px; }
+.plan-session ul { padding-left:22px; line-height:1.7; font-size:14px; }
+.plan-session button { min-height:44px; width:100%; white-space:normal; }
+@media(max-width:420px) { .app-tabs { gap:3px; padding-left:10px; padding-right:10px; } .app-tabs button { font-size:12px; } }

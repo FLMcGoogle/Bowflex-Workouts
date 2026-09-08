@@ -115,6 +115,8 @@ function renderCatalog() {
   const muscle = $('muscleFilter').value;
   const mode = $('activeFilter').value;
   const sort = $('catalogSort').value;
+  const historyMode = $('historyFilter').value || 'all';
+  const history = exerciseHistory();
   const all = allExercises();
   // Rebuild options to include newly added custom groups, preserving selection.
   for (const [id, values, selected, label] of [
@@ -126,10 +128,10 @@ function renderCatalog() {
   }
   const entries = all.filter(e => {
     const active = exerciseSetting(e).active;
-    return (!category || e.category === category) && (!muscle || e.muscleGroups.includes(muscle)) && (mode === 'all' || active === (mode === 'active')) && (!search || `${e.name} ${e.musclesWorked} ${e.movement || ''} ${e.muscleGroups.join(' ')}`.toLowerCase().includes(search));
+    return (historyMode === 'all' || (historyMode === 'performed' ? history.has(e.trackingName) : !history.has(e.trackingName))) && (!category || e.category === category) && (!muscle || e.muscleGroups.includes(muscle)) && (mode === 'all' || active === (mode === 'active')) && (!search || `${e.name} ${e.musclesWorked} ${e.movement || ''} ${e.muscleGroups.join(' ')}`.toLowerCase().includes(search));
   });
   const groupFor = e => sort === 'category' ? e.category : sort === 'muscle' ? (e.muscleGroups[0] || 'Other') : '';
-  entries.sort((a,b) => groupFor(a).localeCompare(groupFor(b)) || a.name.localeCompare(b.name));
+  entries.sort((a,b) => (sort === 'recent' ? (history.get(b.trackingName) || '').localeCompare(history.get(a.trackingName) || '') : groupFor(a).localeCompare(groupFor(b))) || a.name.localeCompare(b.name));
   $('catalogCount').textContent = `${entries.length} shown · ${CATALOG.length} manual exercises · ${all.filter(e => exerciseSetting(e).active).length} active`;
   const list = $('catalogList'); list.replaceChildren();
   if (!entries.length) list.innerHTML = '<div class="panel">No exercises match these filters.</div>';
@@ -144,6 +146,7 @@ function renderCatalog() {
     const card = document.createElement('article'); card.className = 'catalog-card';
     card.innerHTML = `<div class="exercise-top"><div><h3>${escapeHtml(e.name)}</h3><p class="last-used">${escapeHtml(e.category)}${e.custom ? ' · Custom' : ''}</p></div>
       <label class="toggle-label active-toggle"><input type="checkbox" class="active-check" ${setting.active ? 'checked' : ''}>Active</label></div>
+      <p class="last-used">${history.has(e.trackingName) ? `Last performed: ${escapeHtml(prettyDate(history.get(e.trackingName)))}` : 'Not yet performed'}</p>
       <div class="muscle-tags">${e.muscleGroups.map(g => `<span>${escapeHtml(g)}</span>`).join('')}</div>
       <p class="muscles-description">${escapeHtml(e.musclesWorked || 'Muscle group not specified.')}</p>
       ${e.movement ? `<p class="last-used">Movement: ${escapeHtml(e.movement)}</p>` : ''}
@@ -181,7 +184,7 @@ function refreshVisibleView() {
   if ($('workoutView').classList.contains('active')) renderWorkout($('workoutDate').value);
 }
 function setupCatalog() {
-  ['catalogSearch', 'categoryFilter', 'muscleFilter', 'activeFilter', 'catalogSort'].forEach(id => $(id).addEventListener(id === 'catalogSearch' ? 'input' : 'change', renderCatalog));
+  ['catalogSearch', 'categoryFilter', 'muscleFilter', 'activeFilter', 'catalogSort', 'historyFilter'].forEach(id => $(id).addEventListener(id === 'catalogSearch' ? 'input' : 'change', renderCatalog));
   function openCustom() {
     if ($('workoutView').classList.contains('active')) captureWorkoutDraft();
     $('customForm').reset(); $('customError').textContent = '';
@@ -208,4 +211,13 @@ function setupCatalog() {
   $('workoutNotes').addEventListener('input', captureWorkoutDraft);
   window.addEventListener('pagehide', () => { if ($('workoutView').classList.contains('active')) captureWorkoutDraft(); });
   window.addEventListener('online', () => { if (currentUser) updateSyncNotice(); });
+}
+
+// Only completed items in saved workouts count as previously performed.
+function exerciseHistory() {
+  const result = new Map();
+  for (const w of state.workouts) for (const item of w.items || []) {
+    if (item.completed && w.date > (result.get(item.exercise) || '')) result.set(item.exercise, w.date);
+  }
+  return result;
 }

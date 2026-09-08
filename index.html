@@ -22,6 +22,7 @@
     <nav class="app-tabs" aria-label="Main navigation">
       <button data-go="homeView" aria-current="page">Home</button>
       <button data-go="workoutView">Today</button>
+      <button data-go="plansView">Plans</button>
       <button data-go="catalogView">Exercises</button>
       <button data-go="trendsView">Trends</button>
     </nav>
@@ -40,7 +41,7 @@
           </div>
         </div>
 
-        <button id="startWorkoutBtn" class="primary big-btn" type="button">Today’s Exercises</button>
+        <button id="startWorkoutBtn" class="primary big-btn" type="button">Choose today’s workout</button>
         <button id="trendsBtn" class="secondary big-btn" type="button">Trends</button>
 
         <div class="momentum-heading"><span>YOUR MOMENTUM</span><span aria-hidden="true">↗</span></div>
@@ -61,6 +62,12 @@
             <small>weeks</small>
           </div>
         </div>
+      </section>
+
+      <section id="plansView" class="view">
+        <div class="plans-intro"><div class="eyebrow">BUILD STRENGTH, STEADILY</div><h2>Your next session starts here.</h2><p>Choose a schedule, then load one session. Its exercises replace your active list; saved workouts and draft entries stay intact.</p><button id="useCurrentRoutine" class="outline-btn" type="button">Use my current active list</button></div>
+        <div class="panel plan-guidance"><h3>Start light. Build gradually.</h3><p>These are sample routines, not injury rehabilitation. Start with 1 set of 8–12 controlled reps per exercise for the first 1–2 weeks; build to 2 sets when recovery is comfortable. Finish with 2–3 good reps still possible. Rest 60–120 seconds between sets and allow at least 48 hours before training the same muscles again.</p><p>Warm up for 5 minutes. When 12 reps feel controlled on both sets for two sessions, increase resistance by the smallest available increment and return to 8 reps. For one-sided movements, do each side. Estimates include a warm-up; split a longer session rather than rushing.</p><p>Use pain-free movement. Persistent shoulder, knee or back symptoms warrant a clinician or physical therapist’s help choosing substitutions. Adequate food and protein support recovery; individualize intake with your care team after substantial weight loss.</p><p>Logging tip: the current tracker records one weight and rep count per exercise. Enter your final working set; put additional sets in workout notes.</p><a href="https://www.cdc.gov/physical-activity-basics/guidelines/adults.html" target="_blank" rel="noopener">Basis: CDC muscle-strengthening guidance</a></div>
+        <div id="planList" class="exercise-list"></div>
       </section>
 
       <section id="workoutView" class="view">
@@ -97,7 +104,8 @@
             <label>Exercise type<select id="categoryFilter"><option value="">All types</option></select></label>
             <label>Muscle group<select id="muscleFilter"><option value="">All muscles</option></select></label>
             <label>Show<select id="activeFilter"><option value="all">All exercises</option><option value="active">Active only</option><option value="inactive">Inactive only</option></select></label>
-            <label>Sort by<select id="catalogSort"><option value="category">Exercise type</option><option value="muscle">Muscle group</option><option value="name">Exercise name</option></select></label>
+            <label>Workout history<select id="historyFilter"><option value="all">All exercises</option><option value="performed">Previously performed</option><option value="never">Not yet performed</option></select></label>
+            <label>Sort by<select id="catalogSort"><option value="category">Exercise type</option><option value="muscle">Muscle group</option><option value="name">Exercise name</option><option value="recent">Most recently performed</option></select></label>
           </div>
           <button class="outline-btn" id="addCustomBtn" type="button">+ Custom exercise</button>
         </div>
@@ -177,6 +185,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="catalog.js"></script>
   <script src="catalog-ui.js"></script>
+  <script src="plans.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

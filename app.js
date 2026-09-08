@@ -307,6 +307,7 @@ function showView(id) {
   if (id === "homeView") renderHome();
   if (id === "trendsView") renderTrends();
   if (id === "catalogView") renderCatalog();
+  if (id === "plansView") renderPlans();
 }
 
 function latestWeightFor(exercise, beforeDate = "9999-12-31") {
@@ -693,10 +694,7 @@ function toast(msg) {
   toast.timer = setTimeout(() => t.classList.remove("show"), 2200);
 }
 $("syncBadge").addEventListener("click", showAuthDialog);
-$("startWorkoutBtn").addEventListener("click", () => {
-  $("workoutDate").value = localDateISO();
-  showView("workoutView");
-});
+$("startWorkoutBtn").addEventListener("click", () => showView("plansView"));
 $("trendsBtn").addEventListener("click", () => showView("trendsView"));
 document.querySelectorAll("[data-go]").forEach(btn => btn.addEventListener("click", () => showView(btn.dataset.go)));
 $("workoutDate").addEventListener("change", e => renderWorkout(e.target.value));

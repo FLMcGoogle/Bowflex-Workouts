@@ -24,7 +24,7 @@ const context = vm.createContext({
   navigator:{}, setTimeout(){},clearTimeout(){},
   window:{devicePixelRatio:3,addEventListener(){},scrollTo(){}},
 });
-for (const file of ['catalog.js','catalog-ui.js','app.js']) {
+for (const file of ['catalog.js','catalog-ui.js','plans.js','app.js']) {
   let source=fs.readFileSync(path.join(root,file),'utf8');
   if(file==='app.js') source=source.slice(0,source.indexOf('(async function init()'));
   vm.runInContext(source,context,{filename:file});
@@ -88,5 +88,20 @@ const plain = value => JSON.parse(JSON.stringify(value));
   assert.equal(await run('persistWorkout(state.workouts[0])'),true);
   assert.equal(run('state.workouts[0].pendingSync'),false);
   assert.equal(run('state.workouts[0].id'),'saved-id');
+  // Session selection replaces, rather than appends to, active preferences.
+  run(`currentUser=null;supabaseClient=null;showView=()=>{};preferences={settings:{},custom:[{id:'custom-extra',name:'Extra',trackingName:'Extra',category:'Custom',muscleGroups:[],custom:true}]};preferences.settings['custom-extra']={active:true,trackReps:true}`);
+  const historyBefore=JSON.stringify(plain(run('state.workouts')));
+  for(const key of Object.keys(plain(run('PLAN_SESSIONS')))) {
+    assert.equal(run(`activatePlanSession('${key}')`),true);
+    assert.deepEqual(plain(run('allExercises().filter(e=>exerciseSetting(e).active).map(e=>e.id).sort()')),plain(run(`PLAN_SESSIONS['${key}'].exercises.map(id=>'bfx-'+id).sort()`)));
+    run('loadPreferences()');
+    assert.equal(run(`exerciseSetting(allExercises().find(e=>e.id==='custom-extra')).active`),false);
+    assert.equal(run(`exerciseSetting(allExercises().find(e=>e.id==='custom-extra')).trackReps`),true);
+    assert.equal(JSON.stringify(plain(run('state.workouts'))),historyBefore);
+  }
+  run(`state.workouts=[{date:'2026-09-01',items:[{exercise:'Bench Press',completed:true},{exercise:'Squat',completed:false}]},{date:'2026-09-08',items:[{exercise:'Bench Press',completed:true}]}]`);
+  assert.equal(run(`exerciseHistory().get('Bench Press')`),'2026-09-08');
+  assert.equal(run(`exerciseHistory().has('Squat')`),false);
+  console.log('PASS: all sample sessions replace active preferences, retain history, and preserve settings; history lookup uses completed items and latest dates.');
   console.log('PASS: catalog assets, legacy names, activation/history, custom persistence, rep preservation, drafts, account caches, cloud retry, and 120 repeated canvas resizes.');
 })().catch(e=>{console.error(e);process.exitCode=1});
