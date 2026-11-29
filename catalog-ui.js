@@ -182,7 +182,7 @@ function updateSyncNotice() {
 }
 function instructionsMarkup(e) {
   if (!e.images) return e.legacy ? '<p class="last-used">Existing custom exercise · No illustration in this manual.</p>' : '';
-  return `<details class="exercise-guide"><summary>Show how to do this exercise</summary>
+  return `<details class="exercise-guide" open><summary>Show how to do this exercise</summary>
     <p>${escapeHtml(e.musclesWorked)}</p>
     <div class="demonstration-crop"><img loading="lazy" src="${escapeHtml(e.images.instructions)}" width="1108" height="700" alt="${escapeHtml(e.name)}: starting and finishing positions"></div>
     <details><summary>Full setup, instructions and key points</summary>
