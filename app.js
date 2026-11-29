@@ -20,6 +20,9 @@ let currentUser = null;
 let state = { workouts: [] };
 let cloudSettingsAvailable = false;
 let cloudSaveFailed = false;
+let syncInProgress = false;
+let authMode = "login";
+let passwordRecoveryMode = false;
 let calendarCursor = new Date();
 
 const $ = (id) => document.getElementById(id);
@@ -54,7 +57,8 @@ async function initDataLayer() {
   try {
     supabaseClient = window.supabase.createClient(
       config.supabaseUrl,
-      config.supabaseAnonKey
+      config.supabaseAnonKey,
+      { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }
     );
 
     // Check whether a Supabase session already exists
@@ -76,6 +80,7 @@ async function initDataLayer() {
       // Then try to load cloud data
       try {
         await loadFromSupabase();
+        await syncPendingData({ reload: false });
       } catch (cloudError) {
         console.error("Initial cloud load failed:", cloudError);
         toast("Signed in, but cloud data could not load.");
@@ -90,6 +95,7 @@ async function initDataLayer() {
     supabaseClient.auth.onAuthStateChange((event, session) => {
       const previousUserId = currentUser?.id;
       currentUser = session?.user || null;
+      if (event === "PASSWORD_RECOVERY") passwordRecoveryMode = true;
       if (previousUserId !== currentUser?.id) { loadLocal(); loadPreferences(); }
 
       if (currentUser) {
@@ -97,11 +103,13 @@ async function initDataLayer() {
 
         // Immediately show Cloud
         updateSyncBadge();
+        if (event === "PASSWORD_RECOVERY") setTimeout(showAuthDialog, 0);
 
         // Load cloud data separately
         setTimeout(async () => {
           try {
             await loadFromSupabase();
+            await syncPendingData({ reload: false });
             refreshVisibleView();
           } catch (cloudError) {
             console.error("Cloud data load failed:", cloudError);
@@ -205,21 +213,29 @@ async function persistWorkout(workout) {
       console.error("Cloud save failed", e);
       cloudSaveFailed = true;
       updateSyncNotice();
+      updateSyncBadge();
       return false;
     }
   }
   updateSyncNotice();
+  updateSyncBadge();
   return true;
 }
 
 function updateSyncBadge() {
+  const pending = state.workouts.filter(w => w.pendingSync).length;
+  const needsSync = pending || preferences?.dirty || cloudSaveFailed;
   if (currentUser) {
-    $("syncBadge").textContent = "☁ Cloud";
-    $("syncBadge").title = currentUser.email || "Cloud sync active";
+    if (!navigator.onLine) $("syncBadge").textContent = "Offline";
+    else if (syncInProgress) $("syncBadge").textContent = "Syncing…";
+    else if (needsSync) $("syncBadge").textContent = `Sync ${pending ? `(${pending})` : '!'}`;
+    else $("syncBadge").textContent = "☁ Cloud";
+    $("syncBadge").title = `${currentUser.email || "Signed in"} · ${needsSync ? 'Changes waiting to sync' : 'Cloud sync active'}`;
   } else {
     $("syncBadge").textContent = "Local";
     $("syncBadge").title = "Tap to sign in and enable cloud sync";
   }
+  updateAccountPanel();
 }
 
 async function showAuthDialog() {
@@ -228,71 +244,97 @@ async function showAuthDialog() {
     return;
   }
 
-  if (currentUser) {
-    const signOut = confirm(
-      `Cloud Sync Active\n\nSigned in as ${currentUser.email}\n\nSign out?`
-    );
-
-    if (signOut) {
-      await supabaseClient.auth.signOut();
-      toast("Signed out. Using local storage.");
-    }
-
-    return;
-  }
-
-  const email = prompt("Enter your email address:");
-  if (!email) return;
-
-  const password = prompt(
-    "Enter your Bowflex Progress password.\n\nIf you have not created one yet, choose a password now and then use Sign Up."
-  );
-  if (!password) return;
-
-  const action = prompt(
-    "Type:\n\nLOGIN\nif you already have an account\n\nor\n\nSIGNUP\nif this is your first password login."
-  );
-
-  if (!action) return;
-
+  updateAccountPanel();
+  $("authError").textContent = "";
+  $("accountMessage").textContent = "";
+  $("authDialog").showModal();
+  if (!currentUser) $("authEmail").focus();
+}
+function setAuthMode(mode) {
+  authMode = mode;
+  document.querySelectorAll('[data-auth-mode]').forEach(button => button.setAttribute('aria-selected', button.dataset.authMode === mode ? 'true' : 'false'));
+  const recovery = mode === 'recovery';
+  $("authPasswordLabel").classList.toggle("hidden", recovery);
+  $("authPassword").required = !recovery;
+  $("authPassword").autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
+  $("authTitle").textContent = recovery ? 'Reset your password' : mode === 'signup' ? 'Create your account' : 'Welcome back';
+  $("authSubmit").textContent = recovery ? 'Send recovery email' : mode === 'signup' ? 'Create account' : 'Sign in';
+  $("authHelp").textContent = recovery ? 'We’ll email you a secure link to choose a new password.' : mode === 'signup' ? 'Create a private account to sync your workouts across devices.' : 'Sign in to sync workouts and routines across devices.';
+  $("authError").textContent = '';
+}
+function updateAccountPanel() {
+  if (!$('signedOutAuth')) return;
+  $('signedOutAuth').classList.toggle('hidden', !!currentUser);
+  $('signedInAccount').classList.toggle('hidden', !currentUser);
+  if (!currentUser) return;
+  $('authTitle').textContent = passwordRecoveryMode ? 'Choose a new password' : 'Account settings';
+  $('accountEmail').textContent = currentUser.email || 'Cloud account';
+  const pending = state.workouts.filter(w => w.pendingSync).length;
+  $('accountSyncStatus').textContent = !navigator.onLine ? `Offline · ${pending} workout${pending === 1 ? '' : 's'} waiting` : syncInProgress ? 'Syncing changes…' : pending || preferences.dirty || cloudSaveFailed ? `${pending} workout${pending === 1 ? '' : 's'} and settings are waiting to sync` : 'Everything is synced to the cloud';
+}
+async function syncPendingData({ reload = true } = {}) {
+  if (!currentUser || !supabaseClient || !navigator.onLine || syncInProgress) return false;
+  syncInProgress = true; updateSyncBadge();
   try {
-    if (action.trim().toUpperCase() === "SIGNUP") {
-      const { data, error } = await supabaseClient.auth.signUp({
-        email: email.trim(),
-        password
-      });
-
-      if (error) throw error;
-
-      alert(
-        "Account created.\n\nIf Supabase requires email confirmation, check your email once. After confirmation, you can use your email and password on any device."
-      );
-
-    } else {
-      const { data, error } =
-        await supabaseClient.auth.signInWithPassword({
-          email: email.trim(),
-          password
-        });
-
-      if (error) throw error;
-
-      currentUser = data.user;
-      loadLocal();
-      loadPreferences();
-      dbMode = "supabase";
-
-      await loadFromSupabase();
-      updateSyncBadge();
-      renderHome();
-
-      toast("Cloud sync active.");
+    for (const workout of [...state.workouts.filter(w => w.pendingSync)]) {
+      if (!await persistWorkout(workout)) throw new Error('A workout could not be synced');
     }
-
+    if (preferences.dirty) { persistPreferences(); await preferenceSaveQueue; }
+    if (reload) await loadFromSupabase();
+    cloudSaveFailed = false;
+    return true;
   } catch (error) {
-    console.error(error);
-    alert("Sign-in error:\n\n" + error.message);
+    cloudSaveFailed = true;
+    console.error('Sync retry failed', error);
+    return false;
+  } finally {
+    syncInProgress = false; updateSyncNotice(); updateSyncBadge();
   }
+}
+function exportWorkoutHistory() {
+  const cells = value => `"${String(value ?? '').replaceAll('"', '""')}"`;
+  const rows = [['Date','Exercise','Weight (lb)','Reps','Completed','Notes']];
+  for (const workout of state.workouts) for (const item of workout.items || []) rows.push([workout.date, item.exercise, item.weight, item.reps ?? '', item.completed ? 'Yes' : 'No', workout.notes || '']);
+  const csv = rows.map(row => row.map(cells).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a'); link.href = url; link.download = `bowflex-workouts-${localDateISO()}.csv`; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+function setupAuthUI() {
+  document.querySelectorAll('[data-auth-mode]').forEach(button => button.onclick = () => setAuthMode(button.dataset.authMode));
+  $('closeAuthDialog').onclick = () => $('authDialog').close();
+  $('authForm').onsubmit = async event => {
+    event.preventDefault();
+    const email = $('authEmail').value.trim();
+    const password = $('authPassword').value;
+    $('authSubmit').disabled = true; $('authError').textContent = '';
+    try {
+      if (authMode === 'recovery') {
+        const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}${location.pathname}` });
+        if (error) throw error;
+        $('authError').textContent = 'Recovery email sent. Open its link on this device.';
+      } else if (authMode === 'signup') {
+        const { error } = await supabaseClient.auth.signUp({ email, password, options: { emailRedirectTo: `${location.origin}${location.pathname}` } });
+        if (error) throw error;
+        $('authError').textContent = 'Account created. Check your email if confirmation is required.';
+      } else {
+        const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        $('authDialog').close(); toast('Cloud sync active.');
+      }
+    } catch (error) { $('authError').textContent = error.message || 'Unable to complete that request.'; }
+    finally { $('authSubmit').disabled = false; }
+  };
+  $('passwordForm').onsubmit = async event => {
+    event.preventDefault(); $('accountMessage').textContent = '';
+    const { error } = await supabaseClient.auth.updateUser({ password: $('newPassword').value });
+    $('accountMessage').textContent = error ? error.message : 'Password updated successfully.';
+    if (!error) { $('passwordForm').reset(); passwordRecoveryMode = false; updateAccountPanel(); }
+  };
+  $('manualSyncBtn').onclick = async () => { $('accountMessage').textContent = await syncPendingData() ? 'Sync complete.' : 'Sync could not finish. Your local changes are safe.'; };
+  $('exportHistoryBtn').onclick = exportWorkoutHistory;
+  $('signOutBtn').onclick = async () => { await supabaseClient.auth.signOut(); $('authDialog').close(); toast('Signed out. Local tracking remains available.'); };
+  setAuthMode('login');
 }
 function showView(id) {
   if ($("workoutView").classList.contains("active")) captureWorkoutDraft();
@@ -322,6 +364,7 @@ function latestWeightFor(exercise, beforeDate = "9999-12-31") {
 }
 
 function renderWorkout(date = localDateISO()) {
+  renderRoutineControls();
   $("workoutDate").value = date;
   const draft = readDraft(date);
   const existing = draft || state.workouts.find(w => w.date === date);
@@ -450,6 +493,7 @@ function calculateWeeklyStreak(workouts) {
 
 function renderTrends() {
   renderCalendar();
+  populateTrendGroupSelect();
   populateExerciseSelect();
   renderWeeklyChart();
   renderWeightChart();
@@ -503,12 +547,23 @@ function showDayDetail(iso) {
   panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+function populateTrendGroupSelect() {
+  const select = $("trendGroupSelect");
+  const prior = select.value || 'all';
+  select.innerHTML = '<option value="all">All Exercises</option>' + savedRoutines().slice().sort((a,b) => a.name.localeCompare(b.name)).map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)}</option>`).join('');
+  select.value = savedRoutines().some(r => r.id === prior) ? prior : 'all';
+}
+
 function populateExerciseSelect() {
   const select = $("exerciseSelect");
   const prior = select.value;
-  const names = [...new Set([...allExercises().filter(e => exerciseSetting(e).active).map(e => e.trackingName), ...state.workouts.flatMap(w => w.items.map(i => i.exercise))])].sort();
+  const groupId = $("trendGroupSelect").value || 'all';
+  const routine = savedRoutines().find(r => r.id === groupId);
+  const source = groupId === 'all' ? allExercises() : routineExercises(routine);
+  const names = [...new Set(source.map(e => e.trackingName))].sort((a,b) => displayName(a).localeCompare(displayName(b)));
   select.innerHTML = names.map(e => `<option value="${escapeHtml(e)}">${escapeHtml(displayName(e))}</option>`).join("");
   if (names.includes(prior)) select.value = prior;
+  if (!names.length) select.innerHTML = '<option value="">No exercises in this routine</option>';
 }
 
 function weeklyBuckets(count = 8) {
@@ -534,8 +589,11 @@ function renderWeeklyChart() {
 }
 
 function weightSeries(exercise, metric = "weight") {
+  const range = $("trendRange")?.value || 'all';
+  const cutoff = range === 'all' ? null : (() => { const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate() - Number(range) + 1); return localDateISO(d); })();
   return state.workouts
     .map(w => {
+      if (cutoff && w.date < cutoff) return null;
       const item = w.items?.find(i => i.exercise === exercise && i.completed);
       return item && item[metric] != null ? { date: w.date, value: Number(item[metric]) } : null;
     })
@@ -544,10 +602,10 @@ function weightSeries(exercise, metric = "weight") {
 }
 
 function renderWeightChart() {
-  const exercise = $("exerciseSelect").value || EXERCISES[0];
+  const exercise = $("exerciseSelect").value;
   const metric = $("trendMetric").value;
   const unit = metric === "reps" ? "reps" : "lb";
-  const series = weightSeries(exercise, metric);
+  const series = exercise ? weightSeries(exercise, metric) : [];
   const values = series.map(p => p.value);
   const current = values.at(-1);
   const start = values[0];
@@ -562,7 +620,7 @@ function renderWeightChart() {
     ? `${change >= 0 ? "+" : ""}${change} ${unit}${pct != null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%)` : ""}`
     : "—";
 
-  $("chartSummary").textContent = series.length ? `${series.length} recorded workouts · ${displayName(exercise)}` : `No ${metric === "reps" ? "repetitions" : "weight"} recorded for this exercise yet.`;
+  $("chartSummary").textContent = series.length ? `${series.length} recorded workouts · ${displayName(exercise)}` : exercise ? `No ${metric === "reps" ? "repetitions" : "weight"} recorded for this exercise yet.` : 'This routine has no available exercises.';
   drawLineChart($("weightChart"), series.map(p => ({ label: shortDate(p.date), value: p.value })));
 }
 
@@ -708,7 +766,9 @@ $("nextMonth").addEventListener("click", () => {
   renderCalendar();
 });
 $("exerciseSelect").addEventListener("change", renderWeightChart);
+$("trendGroupSelect").addEventListener("change", () => { populateExerciseSelect(); renderWeightChart(); });
 $("trendMetric").addEventListener("change", renderWeightChart);
+$("trendRange").addEventListener("change", renderWeightChart);
 window.addEventListener("resize", () => {
   if ($("trendsView").classList.contains("active")) {
     renderWeeklyChart();
@@ -721,6 +781,8 @@ window.addEventListener("resize", () => {
   await initDataLayer();
   loadPreferences();
   setupCatalog();
+  setupRoutines();
+  setupAuthUI();
   renderHome();
   populateExerciseSelect();
   if ("serviceWorker" in navigator) {
