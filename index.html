@@ -84,6 +84,20 @@
           <button class="outline-btn" data-go="catalogView" type="button">Choose active exercises</button>
           <button class="outline-btn" id="quickCustomBtn" type="button">+ Custom exercise</button>
         </div>
+        <div class="panel routine-panel">
+          <div><div class="muted">Saved routines</div><h3>Reuse an exercise group</h3></div>
+          <label for="routineSelect">Routine</label>
+          <select id="routineSelect" class="select"><option value="">No saved routines yet</option></select>
+          <div class="routine-actions">
+            <button class="outline-btn primary" id="loadRoutineBtn" type="button">Load routine</button>
+            <button class="outline-btn" id="saveRoutineBtn" type="button">Save active list as new</button>
+            <button class="outline-btn" id="updateRoutineBtn" type="button">Update</button>
+            <button class="outline-btn" id="renameRoutineBtn" type="button">Rename</button>
+            <button class="outline-btn" id="duplicateRoutineBtn" type="button">Duplicate</button>
+            <button class="outline-btn danger-btn" id="deleteRoutineBtn" type="button">Delete</button>
+          </div>
+          <p class="muted routine-help">Loading replaces the active exercise list. Saved workouts and drafts are not changed.</p>
+        </div>
         <p id="activeSummary" class="muted"></p>
         <div id="exerciseList" class="exercise-list"></div>
 
@@ -149,13 +163,15 @@
             </div>
           </div>
 
+          <label for="trendGroupSelect">Exercise group</label><select id="trendGroupSelect" class="select"><option value="all">All Exercises</option></select>
           <label for="exerciseSelect">Exercise</label><select id="exerciseSelect" class="select"></select>
+          <label for="trendRange">Date range</label><select id="trendRange" class="select"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="183">Last 6 months</option><option value="365">Last year</option><option value="all" selected>All time</option></select>
           <label for="trendMetric">Measure</label><select id="trendMetric" class="select"><option value="weight">Weight (lb)</option><option value="reps">Repetitions</option></select>
 
           <div class="metric-row">
             <div><span>Current</span><strong id="metricCurrent">—</strong></div>
             <div><span>Starting</span><strong id="metricStart">—</strong></div>
-            <div><span>Change</span><strong id="metricChange">—</strong></div>
+            <div><span>Improvement</span><strong id="metricChange">—</strong></div>
             <div><span>Best</span><strong id="metricBest">—</strong></div>
           </div>
 
@@ -177,6 +193,38 @@
         <p id="customError" role="alert"></p>
         <div class="workout-tools"><button class="outline-btn" id="cancelCustom" type="button">Cancel</button><button class="primary outline-btn" type="submit">Add to active exercises</button></div>
       </form>
+    </dialog>
+    <dialog id="authDialog" class="auth-dialog">
+      <button id="closeAuthDialog" class="dialog-close" type="button" aria-label="Close account panel">×</button>
+      <div class="auth-brand"><div class="auth-mark" aria-hidden="true">B</div><div><div class="eyebrow">Bowflex Progress</div><h2 id="authTitle">Welcome back</h2></div></div>
+      <div id="signedOutAuth">
+        <div class="auth-tabs" role="tablist" aria-label="Account action">
+          <button type="button" data-auth-mode="login" aria-selected="true">Sign in</button>
+          <button type="button" data-auth-mode="signup">Create account</button>
+          <button type="button" data-auth-mode="recovery">Reset password</button>
+        </div>
+        <form id="authForm">
+          <label>Email address<input id="authEmail" name="email" type="email" autocomplete="email" inputmode="email" required></label>
+          <label id="authPasswordLabel">Password<input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+          <p id="authHelp" class="muted">Sign in to sync workouts and routines across devices.</p>
+          <p id="authError" class="form-message" role="alert"></p>
+          <button id="authSubmit" class="primary big-btn" type="submit">Sign in</button>
+        </form>
+      </div>
+      <div id="signedInAccount" class="hidden">
+        <p class="account-email">Signed in as <strong id="accountEmail"></strong></p>
+        <div id="accountSyncStatus" class="account-status"></div>
+        <form id="passwordForm">
+          <label>New password<input id="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+          <button class="outline-btn" type="submit">Change password</button>
+        </form>
+        <div class="account-actions">
+          <button id="manualSyncBtn" class="outline-btn primary" type="button">Sync now</button>
+          <button id="exportHistoryBtn" class="outline-btn" type="button">Export workout history</button>
+          <button id="signOutBtn" class="outline-btn danger-btn" type="button">Sign out</button>
+        </div>
+        <p id="accountMessage" class="form-message" role="status"></p>
+      </div>
     </dialog>
     <div id="toast" class="toast" role="status"></div>
   </div>
