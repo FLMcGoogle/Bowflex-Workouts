@@ -100,7 +100,9 @@
           <p class="muted routine-help">Loading replaces the active exercise list. Saved workouts and drafts are not changed.</p>
         </div>
         <p id="activeSummary" class="muted"></p>
+        <div class="timer-controls"><button id="startTimerBtn" class="primary outline-btn" type="button">START TIMER</button><strong id="exerciseTimer" role="timer" aria-label="Time spent exercising">00:00</strong></div>
         <div id="exerciseList" class="exercise-list"></div>
+        <button id="stopTimerBtn" class="secondary big-btn" type="button" disabled>STOP TIMER</button>
 
         <label class="notes-card">
           Workout notes
@@ -179,6 +181,12 @@
           <div class="chart-frame"><canvas id="weightChart" data-height="250" role="img" aria-label="Exercise progress"></canvas></div><p id="chartSummary" class="muted" aria-live="polite"></p>
         </div>
 
+        <div class="panel">
+          <h3>Time Spent Exercising</h3>
+          <label for="timeRange">Date range</label><select id="timeRange" class="select"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="183">Last 6 months</option><option value="365">Last year</option><option value="all" selected>All time</option></select>
+          <p id="timeSummary" class="muted"></p>
+          <div class="chart-frame"><canvas id="timeChart" data-height="250" role="img" aria-label="Exercise minutes per workout"></canvas></div>
+        </div>
         <div id="dayDetail" class="panel hidden"></div>
       </section>
     </main>

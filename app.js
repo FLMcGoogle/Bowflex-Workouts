@@ -155,7 +155,7 @@ async function loadFromSupabase() {
 
   const { data, error } = await supabaseClient
     .from("workouts")
-    .select("id, workout_date, notes, workout_items(*)")
+    .select("id, workout_date, notes, duration_seconds, workout_items(*)")
     .eq("user_id", user.id)
     .order("workout_date", { ascending: true });
 
@@ -171,6 +171,7 @@ async function loadFromSupabase() {
     id: w.id,
     date: w.workout_date,
     notes: w.notes || "",
+    duration_seconds: w.duration_seconds ?? null,
     items: (w.workout_items || []).map(i => ({
       exercise: i.exercise_name,
       weight: Number(i.weight || 0),
@@ -199,8 +200,9 @@ async function persistWorkout(workout) {
   if (dbMode === "supabase" && supabaseClient) {
     const owner = currentUser?.id;
     try {
-      const { data, error } = await supabaseClient.rpc("save_bowflex_workout", {
+      const { data, error } = await supabaseClient.rpc("save_bowflex_timed_workout", {
         p_date: workout.date, p_notes: workout.notes || "",
+        p_duration_seconds: workout.duration_seconds ?? null,
         p_items: workout.items.map(i => ({ exercise_name: i.exercise, weight: Number(i.weight || 0), completed: !!i.completed, reps: i.reps ?? null }))
       });
       if (error) throw error;
@@ -363,9 +365,54 @@ function latestWeightFor(exercise, beforeDate = "9999-12-31") {
   return matches.at(-1) || null;
 }
 
+function timerKey(date) { return `bowflex-timer:${userScope()}:${date}`; }
+function readTimer(date) {
+  try { return JSON.parse(localStorage.getItem(timerKey(date))); } catch { return null; }
+}
+function timerSeconds(date) {
+  const timer = readTimer(date);
+  const saved = readDraft(date) || state.workouts.find(w => w.date === date);
+  if (!timer) return saved?.duration_seconds ?? null;
+  return timer.seconds + (timer.startedAt ? Math.max(0, Math.floor((Date.now() - timer.startedAt) / 1000)) : 0);
+}
+function formatDuration(seconds) {
+  const total = Math.max(0, Math.floor(seconds || 0));
+  const minutes = Math.floor(total / 60);
+  return `${String(minutes).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+function renderTimer() {
+  const date = $("workoutDate").value;
+  const running = !!readTimer(date)?.startedAt;
+  $("exerciseTimer").textContent = formatDuration(timerSeconds(date));
+  $("startTimerBtn").disabled = running;
+  $("stopTimerBtn").disabled = !running;
+}
+function startExerciseTimer() {
+  const date = $("workoutDate").value;
+  if (!date || readTimer(date)?.startedAt) return;
+  localStorage.setItem(timerKey(date), JSON.stringify({ seconds: timerSeconds(date) || 0, startedAt: Date.now() }));
+  renderTimer();
+}
+function stopExerciseTimer() {
+  const date = $("workoutDate").value;
+  if (!readTimer(date)?.startedAt) return;
+  localStorage.setItem(timerKey(date), JSON.stringify({ seconds: timerSeconds(date), startedAt: null }));
+  captureWorkoutDraft();
+  renderTimer();
+}
+function renderTimeChart() {
+  const range = $("timeRange").value;
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - Number(range) + 1);
+  const workouts = state.workouts.filter(w => w.duration_seconds != null && (range === 'all' || w.date >= localDateISO(cutoff))).sort((a,b) => a.date.localeCompare(b.date));
+  const total = workouts.reduce((sum, w) => sum + Number(w.duration_seconds), 0);
+  $("timeSummary").textContent = workouts.length ? `${formatDuration(total)} total · ${formatDuration(total / workouts.length)} average · ${workouts.length} timed workouts (minutes:seconds)` : 'Save a workout with the timer to see your exercise time here.';
+  drawLineChart($("timeChart"), workouts.map(w => ({ label: shortDate(w.date), value: w.duration_seconds / 60 })));
+}
 function renderWorkout(date = localDateISO()) {
   renderRoutineControls();
   $("workoutDate").value = date;
+  renderTimer();
   const draft = readDraft(date);
   const existing = draft || state.workouts.find(w => w.date === date);
   $("workoutNotes").value = existing?.notes || "";
@@ -431,6 +478,7 @@ async function saveWorkout() {
   for (const input of document.querySelectorAll("#exerciseList input[type=number]")) {
     if (!input.closest(".hidden") && !input.reportValidity()) return;
   }
+  stopExerciseTimer();
   const workout = captureWorkoutDraft();
   const completed = workout.items.filter(i => i.completed).length;
   if (!completed) return toast("Check at least one completed exercise.");
@@ -520,6 +568,7 @@ function renderTrends() {
   populateExerciseSelect();
   renderWeeklyChart();
   renderWeightChart();
+  renderTimeChart();
 }
 
 function renderCalendar() {
@@ -775,6 +824,10 @@ function toast(msg) {
   toast.timer = setTimeout(() => t.classList.remove("show"), 2200);
 }
 $("syncBadge").addEventListener("click", showAuthDialog);
+$("startTimerBtn").addEventListener("click", startExerciseTimer);
+$("stopTimerBtn").addEventListener("click", stopExerciseTimer);
+$("timeRange").addEventListener("change", renderTimeChart);
+setInterval(() => { if ($("workoutView").classList.contains("active")) renderTimer(); }, 1000);
 $("startWorkoutBtn").addEventListener("click", () => showView("plansView"));
 $("repeatLastGroupBtn").addEventListener("click", repeatLastGroup);
 $("trendsBtn").addEventListener("click", () => showView("trendsView"));
@@ -797,6 +850,7 @@ window.addEventListener("resize", () => {
   if ($("trendsView").classList.contains("active")) {
     renderWeeklyChart();
     renderWeightChart();
+    renderTimeChart();
   }
 });
 

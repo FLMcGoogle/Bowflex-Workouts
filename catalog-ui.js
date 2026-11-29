@@ -257,7 +257,7 @@ function captureWorkoutDraft() {
   const visibleNames = new Set(visible.map(i => i.exercise));
   // Preserve historical and draft entries even when their exercises are deactivated.
   const preserved = (previous?.items || []).filter(i => !visibleNames.has(i.exercise));
-  const draft = { id: previous?.id, date, notes: $('workoutNotes').value, items: [...preserved, ...visible] };
+  const draft = { id: previous?.id, date, notes: $('workoutNotes').value, duration_seconds: timerSeconds(date), items: [...preserved, ...visible] };
   localStorage.setItem(draftKey(date), JSON.stringify(draft));
   return draft;
 }
