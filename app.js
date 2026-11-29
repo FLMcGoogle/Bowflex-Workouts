@@ -447,11 +447,34 @@ async function saveWorkout() {
   } finally { $("saveWorkoutBtn").disabled = false; }
 }
 
+function lastCompletedWorkout() {
+  return state.workouts
+    .filter(w => w.items?.some(i => i.completed))
+    .sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+}
+
+function repeatLastGroup() {
+  const last = lastCompletedWorkout();
+  if (!last) return;
+  const completed = new Set(last.items.filter(item => item.completed).map(item => item.exercise));
+  for (const exercise of allExercises()) {
+    preferences.settings[exercise.id] = {
+      ...exerciseSetting(exercise),
+      active: completed.has(exercise.trackingName)
+    };
+  }
+  persistPreferences();
+  $("workoutDate").value = localDateISO();
+  showView("workoutView");
+}
+
 function renderHome() {
   const completedWorkouts = state.workouts
     .filter(w => w.items?.some(i => i.completed))
     .sort((a,b) => a.date.localeCompare(b.date));
   const last = completedWorkouts.at(-1);
+  $("repeatLastGroupBtn").disabled = !last;
+  $("repeatLastGroupBtn").title = last ? "" : "Save a completed workout to repeat it here.";
 
   $("lastWorkoutDate").textContent = last ? prettyDate(last.date) : "No workouts yet";
   $("lastWorkoutSummary").textContent = last
@@ -753,6 +776,7 @@ function toast(msg) {
 }
 $("syncBadge").addEventListener("click", showAuthDialog);
 $("startWorkoutBtn").addEventListener("click", () => showView("plansView"));
+$("repeatLastGroupBtn").addEventListener("click", repeatLastGroup);
 $("trendsBtn").addEventListener("click", () => showView("trendsView"));
 document.querySelectorAll("[data-go]").forEach(btn => btn.addEventListener("click", () => showView(btn.dataset.go)));
 $("workoutDate").addEventListener("change", e => renderWorkout(e.target.value));
