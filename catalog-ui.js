@@ -1,5 +1,5 @@
 // The catalog uses stable IDs; trackingName preserves the original v1 history.
-let preferences = { settings: {}, custom: [], dirty: false };
+let preferences = { settings: {}, custom: [], routines: [], dirty: false };
 let preferenceSaveQueue = Promise.resolve();
 const CATALOG = window.BOWFLEX_CATALOG || [];
 const LEGACY_CURL = { id: 'legacy-standing-leg-curl', name: 'Standing Leg Curl', trackingName: 'Standing Leg Curl', category: 'Leg', muscleGroups: ['Hamstrings'], musclesWorked: 'Hamstrings', custom: true, legacy: true };
@@ -22,8 +22,8 @@ function preferencesKey() { return `bowflex-preferences-v2:${userScope()}`; }
 function loadPreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem(preferencesKey()));
-    preferences = { settings: saved?.settings || {}, custom: Array.isArray(saved?.custom) ? saved.custom : [], dirty: !!saved?.dirty };
-  } catch { preferences = { settings: {}, custom: [], dirty: false }; }
+    preferences = { settings: saved?.settings || {}, custom: Array.isArray(saved?.custom) ? saved.custom : [], routines: Array.isArray(saved?.routines) ? saved.routines : [], dirty: !!saved?.dirty };
+  } catch { preferences = { settings: {}, custom: [], routines: [], dirty: false }; }
 }
 function allExercises() {
   const base = [...CATALOG, LEGACY_CURL, ...preferences.custom];
@@ -48,30 +48,114 @@ function persistPreferences() {
   if (!owner || !supabaseClient) return;
   preferenceSaveQueue = preferenceSaveQueue.then(async () => {
     if (currentUser?.id !== owner) return;
-    const { error } = await supabaseClient.from('exercise_preferences').upsert({ user_id: owner, settings: snapshot.settings, custom_exercises: snapshot.custom, updated_at: new Date().toISOString() });
+    const { error } = await supabaseClient.from('exercise_preferences').upsert({ user_id: owner, settings: snapshot.settings, custom_exercises: snapshot.custom, routines: snapshot.routines, updated_at: new Date().toISOString() });
     if (currentUser?.id !== owner) return;
     cloudSettingsAvailable = !error;
-    if (!error && JSON.stringify(preferences.settings) === JSON.stringify(snapshot.settings) && JSON.stringify(preferences.custom) === JSON.stringify(snapshot.custom)) {
+    if (!error && JSON.stringify(preferences.settings) === JSON.stringify(snapshot.settings) && JSON.stringify(preferences.custom) === JSON.stringify(snapshot.custom) && JSON.stringify(preferences.routines) === JSON.stringify(snapshot.routines)) {
       preferences.dirty = false;
       localStorage.setItem(preferencesKey(), JSON.stringify(preferences));
     }
     updateSyncNotice();
+    updateSyncBadge();
   }).catch(e => { console.error(e); cloudSettingsAvailable = false; updateSyncNotice(); });
 }
 function setExerciseSetting(id, patch) {
   preferences.settings[id] = { ...preferences.settings[id], ...patch };
   persistPreferences();
 }
+function savedRoutines() {
+  if (!Array.isArray(preferences.routines)) preferences.routines = [];
+  return preferences.routines;
+}
+function routineExercises(routine) {
+  const byId = new Map(allExercises().map(e => [e.id, e]));
+  const byName = new Map(allExercises().map(e => [e.trackingName, e]));
+  return (routine?.exercises || []).map(item => byId.get(item.id) || byName.get(item.trackingName)).filter(Boolean);
+}
+function currentRoutineSnapshot() {
+  return allExercises().filter(e => exerciseSetting(e).active).map(e => ({ id: e.id, trackingName: e.trackingName }));
+}
+function renderRoutineControls(selectedId) {
+  const select = $('routineSelect');
+  if (!select) return;
+  const prior = selectedId || select.value;
+  const routines = savedRoutines().slice().sort((a, b) => a.name.localeCompare(b.name));
+  select.innerHTML = routines.length
+    ? routines.map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)} (${routineExercises(r).length})</option>`).join('')
+    : '<option value="">No saved routines yet</option>';
+  if (routines.some(r => r.id === prior)) select.value = prior;
+  const unavailable = !select.value;
+  for (const id of ['loadRoutineBtn', 'updateRoutineBtn', 'renameRoutineBtn', 'duplicateRoutineBtn', 'deleteRoutineBtn']) $(id).disabled = unavailable;
+}
+function loadRoutine(id) {
+  const routine = savedRoutines().find(r => r.id === id);
+  if (!routine) return false;
+  if ($('workoutView').classList.contains('active')) captureWorkoutDraft();
+  const ids = new Set(routineExercises(routine).map(e => e.id));
+  for (const e of allExercises()) preferences.settings[e.id] = { ...exerciseSetting(e), active: ids.has(e.id) };
+  persistPreferences();
+  renderWorkout($('workoutDate').value || localDateISO());
+  renderRoutineControls(routine.id);
+  toast(`${routine.name} loaded. Your active list was replaced.`);
+  return true;
+}
+function setupRoutines() {
+  $('saveRoutineBtn').onclick = () => {
+    const exercises = currentRoutineSnapshot();
+    if (!exercises.length) return toast('Choose at least one active exercise first.');
+    const name = prompt('Name this routine:')?.trim();
+    if (!name) return;
+    if (savedRoutines().some(r => r.name.toLowerCase() === name.toLowerCase())) return toast('A routine with that name already exists.');
+    const routine = { id: crypto.randomUUID(), name: name.slice(0, 80), exercises, updatedAt: new Date().toISOString() };
+    savedRoutines().push(routine); persistPreferences(); renderRoutineControls(routine.id);
+    toast(`${routine.name} saved.`);
+  };
+  $('loadRoutineBtn').onclick = () => loadRoutine($('routineSelect').value);
+  $('updateRoutineBtn').onclick = () => {
+    const routine = savedRoutines().find(r => r.id === $('routineSelect').value);
+    const exercises = currentRoutineSnapshot();
+    if (!routine || !exercises.length) return toast('Choose a routine and at least one active exercise.');
+    routine.exercises = exercises; routine.updatedAt = new Date().toISOString();
+    persistPreferences(); renderRoutineControls(routine.id); toast(`${routine.name} updated.`);
+  };
+  $('renameRoutineBtn').onclick = () => {
+    const routine = savedRoutines().find(r => r.id === $('routineSelect').value);
+    if (!routine) return;
+    const name = prompt('Rename this routine:', routine.name)?.trim();
+    if (!name || name === routine.name) return;
+    if (savedRoutines().some(r => r.id !== routine.id && r.name.toLowerCase() === name.toLowerCase())) return toast('A routine with that name already exists.');
+    routine.name = name.slice(0, 80); routine.updatedAt = new Date().toISOString();
+    persistPreferences(); renderRoutineControls(routine.id); toast('Routine renamed.');
+  };
+  $('duplicateRoutineBtn').onclick = () => {
+    const source = savedRoutines().find(r => r.id === $('routineSelect').value);
+    if (!source) return;
+    let name = `${source.name} copy`;
+    let suffix = 2;
+    while (savedRoutines().some(r => r.name.toLowerCase() === name.toLowerCase())) name = `${source.name} copy ${suffix++}`;
+    const routine = { ...source, id: crypto.randomUUID(), name, exercises: source.exercises.map(e => ({ ...e })), updatedAt: new Date().toISOString() };
+    savedRoutines().push(routine); persistPreferences(); renderRoutineControls(routine.id); populateTrendGroupSelect();
+    toast(`${routine.name} created.`);
+  };
+  $('deleteRoutineBtn').onclick = () => {
+    const id = $('routineSelect').value;
+    const routine = savedRoutines().find(r => r.id === id);
+    if (!routine || !confirm(`Delete the saved routine “${routine.name}”?\n\nWorkout history will not be changed.`)) return;
+    preferences.routines = savedRoutines().filter(r => r.id !== id);
+    persistPreferences(); renderRoutineControls(); populateTrendGroupSelect(); toast('Routine deleted.');
+  };
+  renderRoutineControls();
+}
 async function loadPreferencesFromCloud() {
   const owner = currentUser?.id;
   if (!owner) return;
-  const { data, error } = await supabaseClient.from('exercise_preferences').select('settings, custom_exercises').eq('user_id', owner).maybeSingle();
+  const { data, error } = await supabaseClient.from('exercise_preferences').select('settings, custom_exercises, routines').eq('user_id', owner).maybeSingle();
   if (currentUser?.id !== owner) return;
   cloudSettingsAvailable = !error;
   if (error) { updateSyncNotice(); return; }
   if (preferences.dirty) { persistPreferences(); await preferenceSaveQueue; }
   else if (data) {
-    preferences = { settings: data.settings || {}, custom: data.custom_exercises || [], dirty: false };
+    preferences = { settings: data.settings || {}, custom: data.custom_exercises || [], routines: Array.isArray(data.routines) ? data.routines : [], dirty: false };
     localStorage.setItem(preferencesKey(), JSON.stringify(preferences));
   } else { persistPreferences(); await preferenceSaveQueue; }
 }
@@ -82,7 +166,7 @@ function updateSyncNotice() {
   if (box.classList.contains('hidden')) return;
   box.replaceChildren();
   const message = document.createElement('p');
-  message.textContent = `Changes are saved on this device. ${pending ? `${pending} workout(s) waiting to sync. ` : ''}If you have not applied the v2 Supabase update, run supabase-update-v2.sql. Otherwise check your connection and retry.`;
+  message.textContent = `Changes are saved on this device. ${pending ? `${pending} workout(s) waiting to sync. ` : ''}If the database update is missing, apply the latest Supabase update. Otherwise check your connection and retry.`;
   const button = document.createElement('button');
   button.className = 'outline-btn'; button.textContent = 'Retry cloud sync';
   button.onclick = async () => {
@@ -210,7 +294,8 @@ function setupCatalog() {
   };
   $('workoutNotes').addEventListener('input', captureWorkoutDraft);
   window.addEventListener('pagehide', () => { if ($('workoutView').classList.contains('active')) captureWorkoutDraft(); });
-  window.addEventListener('online', () => { if (currentUser) updateSyncNotice(); });
+  window.addEventListener('online', () => { if (currentUser) syncPendingData(); });
+  window.addEventListener('offline', updateSyncBadge);
 }
 
 // Only completed items in saved workouts count as previously performed.
