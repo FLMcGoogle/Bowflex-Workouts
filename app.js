@@ -827,7 +827,6 @@ $("syncBadge").addEventListener("click", showAuthDialog);
 $("startTimerBtn").addEventListener("click", startExerciseTimer);
 $("stopTimerBtn").addEventListener("click", stopExerciseTimer);
 $("timeRange").addEventListener("change", renderTimeChart);
-setInterval(() => { if ($("workoutView").classList.contains("active")) renderTimer(); }, 1000);
 $("startWorkoutBtn").addEventListener("click", () => showView("plansView"));
 $("repeatLastGroupBtn").addEventListener("click", repeatLastGroup);
 $("trendsBtn").addEventListener("click", () => showView("trendsView"));
@@ -855,6 +854,7 @@ window.addEventListener("resize", () => {
 });
 
 (async function init() {
+  setInterval(() => { if ($("workoutView").classList.contains("active")) renderTimer(); }, 1000);
   $("workoutDate").value = localDateISO();
   await initDataLayer();
   loadPreferences();
