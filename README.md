@@ -94,3 +94,15 @@ weight/reps reporting, fixed chart dimensions, and transactional cloud saves.
 Run `node tests/regression.cjs` for the dependency-free regression checks.
 Catalog assets are from the owner-supplied manual; its illustrations remain
 attributed to Bowflex. No generated exercise illustrations are used.
+
+## v3 update
+
+Apply `supabase-update-v3.sql` after the earlier schema updates. This additive
+update stores named exercise routines per user with Row Level Security. Users
+can save, load, rename, duplicate, update, and delete routines. Trends can be
+filtered by a saved routine or can browse every catalog and custom exercise,
+with 30-day through all-time date ranges. The account panel supports sign-in,
+registration, recovery, password updates, manual sync, and CSV history export.
+Supabase sessions persist in browser storage with automatic token renewal, and
+pending local workouts retry automatically when connectivity returns. Existing
+workouts and workout items are not modified by this migration.
