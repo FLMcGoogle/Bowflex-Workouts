@@ -1,4 +1,4 @@
-const CACHE = 'bowflex-progress-v3-peach-buttons';
+const CACHE = 'bowflex-progress-v3-swapped-buttons';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './catalog.js', './catalog-ui.js', './plans.js', './config.js', './manifest.webmanifest', './icon.svg'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
