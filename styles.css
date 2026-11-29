@@ -479,7 +479,7 @@ dialog::backdrop { background:rgba(15,23,42,.55); }
 .session-label { color:#c1c7d3; font-size:10px; letter-spacing:.14em; font-weight:800; }
 .training-hero .hero-date { font-size:clamp(19px,4.5vw,26px); letter-spacing:-.025em; }
 .training-hero .hero-summary { color:#d5d9e3; font-size:13px; line-height:1.5; }
-.repeat-group-pill { display:block; width:100%; margin:12px 0; border-radius:999px; color:var(--accent); }
+.repeat-group-pill { background:#ff8f7d; color:var(--navy); }
 .repeat-group-pill:disabled { cursor:default; }
 #homeView .primary.big-btn { background:linear-gradient(110deg,#b91c1c,#d33436); box-shadow:0 6px 16px #b91c1c26; }
 #homeView .big-btn { text-align:left; display:flex; align-items:center; justify-content:space-between; padding:20px 22px; border-radius:17px; }
